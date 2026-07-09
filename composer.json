@@ -1,0 +1,20 @@
+{
+  "name": "richardiu/schema-diff",
+  "description": "Compare two MySQL schemas and generate migration SQL",
+  "type": "project",
+  "license": "MIT",
+  "authors": [
+    { "name": "Richard Iu", "homepage": "https://richardiu.com" }
+  ],
+  "require": {
+    "php": ">=8.1",
+    "ext-pdo": "*"
+  },
+  "bin": ["bin/schema-diff"],
+  "autoload": {
+    "psr-4": {
+      "RichardIu\\SchemaDiff\\": "src/"
+    }
+  },
+  "minimum-stability": "stable"
+}

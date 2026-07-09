@@ -1,0 +1,77 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+use RichardIu\SchemaDiff\DiffEngine;
+use RichardIu\SchemaDiff\SchemaReader;
+
+function usage(): void
+{
+    fwrite(STDERR, <<<TXT
+MySQL Schema Diff — compare two databases and output migration SQL.
+
+Usage:
+  schema-diff --source-dsn="mysql:host=127.0.0.1;dbname=tenant_a" --source-user=root --source-pass=secret \\
+              --target-dsn="mysql:host=127.0.0.1;dbname=tenant_b" --target-user=root --target-pass=secret
+
+Options:
+  --source-dsn, --source-user, --source-pass   Source (current) database
+  --target-dsn, --target-user, --target-pass   Target (desired) database
+  --output=FILE                                Write SQL to file instead of stdout
+
+TXT);
+    exit(1);
+}
+
+$opts = getopt('', [
+    'source-dsn:', 'source-user:', 'source-pass:',
+    'target-dsn:', 'target-user:', 'target-pass:',
+    'output::',
+]);
+
+foreach (['source-dsn', 'source-user', 'source-pass', 'target-dsn', 'target-user', 'target-pass'] as $key) {
+    if (empty($opts[$key])) {
+        usage();
+    }
+}
+
+function connect(string $dsn, string $user, string $pass): PDO
+{
+    return new PDO($dsn, $user, $pass, [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    ]);
+}
+
+function dbNameFromDsn(string $dsn): string
+{
+    if (!preg_match('/dbname=([^;]+)/i', $dsn, $m)) {
+        throw new RuntimeException('DSN must include dbname=');
+    }
+    return $m[1];
+}
+
+$sourcePdo = connect($opts['source-dsn'], $opts['source-user'], $opts['source-pass']);
+$targetPdo = connect($opts['target-dsn'], $opts['target-user'], $opts['target-pass']);
+
+$reader = fn(PDO $pdo, string $dsn) => (new SchemaReader($pdo))->read(dbNameFromDsn($dsn));
+
+$sourceSchema = $reader($sourcePdo, $opts['source-dsn']);
+$targetSchema = $reader($targetPdo, $opts['target-dsn']);
+
+$sql = (new DiffEngine())->diff($sourceSchema, $targetSchema);
+
+$output = "-- Schema diff generated " . date('c') . "\n"
+    . '-- Source: ' . $opts['source-dsn'] . "\n"
+    . '-- Target: ' . $opts['target-dsn'] . "\n\n"
+    . ($sql ? implode("\n", $sql) : '-- No differences found.') . "\n";
+
+if (!empty($opts['output'])) {
+    file_put_contents($opts['output'], $output);
+    fwrite(STDOUT, "Wrote " . count($sql) . " statement(s) to {$opts['output']}\n");
+} else {
+    fwrite(STDOUT, $output);
+}
